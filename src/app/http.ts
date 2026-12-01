@@ -231,8 +231,11 @@ export function registerHttp(ctx: Context, runtime: HttpHost): () => void {
   if (ctx.webServer.host !== '127.0.0.1') throw new Error('Orchestrator management requires a loopback Web server')
   const table = routes(runtime)
   const disposers = [
-    // Local-only management API: the Web server binds loopback, and the service script
-    // and other agents on this machine call it without a browser cookie.
+    // Local-only management API: the Web server binds loopback, and the service script and other
+    // local agents call it without a browser cookie. DSH 0.2.3 requires authentication for Web
+    // routes by default; the pinned 0.2.1 types predate the `auth` field, where this route was
+    // anonymous already.
+    // @ts-expect-error -- `auth` does not exist in the pinned 0.2.1 WebRoute type
     ctx.webServer.register({ kind: 'prefix', path: '/orchestrator', auth: 'anonymous', handler: async (req, res) => {
       const url = new URL(req.url ?? '/', 'http://localhost')
       if (!url.pathname.startsWith('/orchestrator/api/')) { res.writeHead(404); res.end(); return }
