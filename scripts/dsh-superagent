@@ -54,23 +54,33 @@ def serves(args, profile):
     return matched and 'plugin' not in words
 
 
+def service(argv, profile):
+    """Return whether a process command line belongs to the main DSH service process for `profile`.
+
+    The executable is recognised by its basename rather than by the process name: Node 24 names its
+    main thread `MainThread` and Node 26 names it `node-MainThread`, so `ps -o comm=` no longer
+    reports `node` for the process a profile launches.
+    """
+    return bool(argv) and os.path.basename(argv[0]) in ('node', 'dsh') and serves(argv, profile)
+
+
 def ps(*options, check=False):
-    """Yield `(pid, comm, args)` tuples from `ps`; arguments are split on whitespace, so paths with spaces become several words and only `--profile` and subcommands are inspected."""
-    result = subprocess.run(['ps', '-ww', *options, '-o', 'pid=,ucomm=,args='], check=check, capture_output=True, text=True)
+    """Yield `(pid, args)` tuples from `ps`; arguments are split on whitespace, so paths with spaces become several words and only `--profile` and subcommands are inspected."""
+    result = subprocess.run(['ps', '-ww', *options, '-o', 'pid=,args='], check=check, capture_output=True, text=True)
     for line in result.stdout.splitlines():
-        parts = line.split(None, 2)
-        if len(parts) == 3 and parts[0].isdigit():
-            yield int(parts[0]), parts[1], parts[2].split()
+        parts = line.split(None, 1)
+        if len(parts) == 2 and parts[0].isdigit():
+            yield int(parts[0]), parts[1].split()
 
 
 def running(pid, profile):
     """Return whether `pid` is currently running the DSH service for `profile` (`ps -p` returns nothing once exited)."""
-    return any(found == pid and name in ('node', 'dsh') and serves(args, profile) for found, name, args in ps('-p', str(pid)))
+    return any(found == pid and service(args, profile) for found, args in ps('-p', str(pid)))
 
 
 def processes(profile):
     """Return PIDs of all running DSH service processes for `profile`, including instances started outside this script and the recorded `service.pid` while still running."""
-    found = [pid for pid, name, args in ps('-ax', check=True) if name in ('node', 'dsh') and serves(args, profile)]
+    found = [pid for pid, args in ps('-ax', check=True) if service(args, profile)]
     try:
         pid = int((control(profile) / 'service.pid').read_text())
     except (OSError, ValueError):
