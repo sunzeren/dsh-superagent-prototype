@@ -20,7 +20,10 @@ export { commentTrigger, type GithubComment } from './github-trigger.ts'
 /** A notification of the agent account; `subject.url` is the API address of its Issue or PR. */
 const NotificationSchema = z.looseObject({
   repository: z.looseObject({ full_name: z.string() }), subject: z.looseObject({ url: z.string().nullish() }),
+  updated_at: z.string().nullish(),
 })
+/** GitHub records a notification after the activity it names; read the thread from before that lag so activity arriving between two polls stays inside the window. */
+const NOTIFICATION_LAG_MS = 5 * 60_000
 
 const GithubConfigSchema = GithubAccountsSchema.extend({ pollSeconds: z.number().int().min(60).max(3600).default(60),
   failuresBeforeError: z.number().int().min(1).max(20).default(3),
@@ -320,7 +323,11 @@ async function pollNotifications(ctx: SourceContext, round: Round): Promise<{ co
     const address = githubAddress(notification.subject.url ?? '', repository)
     if (!address || address.discussion || items.has(address.number)) continue
     const { number, pr } = address
-    items.set(number, { since: [state.get(KV.github.cursor(number)) ?? since, since].sort().at(-1)!, pr })
+    const notifiedAt = Date.parse(notification.updated_at ?? '')
+    const windowed = Number.isFinite(notifiedAt) ? new Date(notifiedAt - NOTIFICATION_LAG_MS).toISOString() : since
+    const from = [since, windowed].sort()[0]!
+    const checkpoint = state.get(KV.github.cursor(number))
+    items.set(number, { since: checkpoint !== undefined && checkpoint > from ? checkpoint : from, pr })
   }
   for (const [number, item] of items) {
     if (stopped(ctx, round)) return { count: notifications.length, interval }
