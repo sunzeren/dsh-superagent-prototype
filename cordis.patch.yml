@@ -6,6 +6,9 @@
       name: dsh-superagent
     - id: dsh-superagent-github
       name: dsh-superagent/github-watch
+    # Local Inbox Source: requests are files dropped in a directory; no external account or service is needed.
+    - id: dsh-superagent-inbox
+      name: dsh-superagent/inbox-watch
     # Optional Feishu Source; requires configuring a bot CLI after enabling.
     - id: dsh-superagent-feishu
       name: dsh-superagent/feishu-watch
