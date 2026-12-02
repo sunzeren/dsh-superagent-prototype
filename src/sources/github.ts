@@ -304,7 +304,10 @@ async function pollNotifications(ctx: SourceContext, round: Round): Promise<{ co
   const since = state.get(KV.github.since) ?? round.started
   if (state.get(KV.github.since) === undefined) state.set(KV.github.since, since)
   const { repository } = ctx.deployment
-  const path = `notifications?all=true&per_page=50&since=${encodeURIComponent(since)}`
+  // The list is not filtered by `since`: GitHub drops a notification from that query once the cursor has moved past
+  // the thread's last update, so a later comment on the same thread never comes back. Read the recent page and keep
+  // what the cursor has not seen yet; Trigger ids stay deterministic, so a notification seen twice changes nothing.
+  const path = 'notifications?all=true&per_page=50'
   const raw = await commands.api(path, '--include')
   const split = raw.search(/\r?\n\r?\n/)
   if (split < 0) throw new Error('GitHub returned no HTTP headers')
@@ -312,9 +315,13 @@ async function pollNotifications(ctx: SourceContext, round: Round): Promise<{ co
   const body = raw.slice(split).trim()
   const asked = Number(/x-poll-interval:\s*(\d+)/i.exec(headers)?.[1] ?? 60)
   const interval = Math.max(60, Number.isFinite(asked) ? asked : 60)
-  const notifications = /rel="next"/.test(headers)
+  const listed = /rel="next"/.test(headers)
     ? await commands.pages(NotificationSchema, path, round.tally)
     : validItems(NotificationSchema, z.array(z.unknown()).parse(JSON.parse(body)), round.tally)
+  const notifications = listed.filter(notification => {
+    const updated = Date.parse(notification.updated_at ?? '')
+    return !Number.isFinite(updated) || updated >= Date.parse(since)
+  })
   const retries = { ...state.get(KV.github.retries) }
   // Failed items from the previous round run first, followed by newly notified items in chronological order; each is read once.
   const items = new Map(Object.entries(retries).map(([number, retry]) => [Number(number), retry]))
