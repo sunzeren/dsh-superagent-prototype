@@ -2,7 +2,7 @@
 # Drop one request into the dsh-superagent inbox. The Inbox Source turns it into a ticket and writes replies to
 # <replyDirectory>/<thread>.md.
 #
-#   scripts/inbox [--from <sender>] [--thread <id>] [--url <url>] <text...>
+#   scripts/inbox [--from <sender>] [--thread <id>] [--url <url>] [--repo <path>] [--branch <ref>] <text...>
 #
 # The inbox directory is $DSH_SUPERAGENT_INBOX (default ~/.dsh/state/superagent/inbox); the sender defaults to
 # $DSH_SUPERAGENT_INBOX_FROM or `sunzeren`, and must be on the Inbox Source's allowed list.
@@ -10,19 +10,23 @@ set -eu
 from="${DSH_SUPERAGENT_INBOX_FROM:-sunzeren}"
 thread=''
 url=''
+repo=''
+branch=''
 while [ $# -gt 0 ]; do
   case "$1" in
     --from) from="$2"; shift 2 ;;
     --thread) thread="$2"; shift 2 ;;
     --url) url="$2"; shift 2 ;;
+    --repo) repo="$2"; shift 2 ;;
+    --branch) branch="$2"; shift 2 ;;
     --) shift; break ;;
     -*) echo "unknown option: $1" >&2; exit 2 ;;
     *) break ;;
   esac
 done
-[ $# -gt 0 ] || { echo "usage: $0 [--from <sender>] [--thread <id>] [--url <url>] <text>" >&2; exit 2; }
+[ $# -gt 0 ] || { echo "usage: $0 [--from <sender>] [--thread <id>] [--url <url>] [--repo <path>] [--branch <ref>] <text>" >&2; exit 2; }
 directory="${DSH_SUPERAGENT_INBOX:-$HOME/.dsh/state/superagent/inbox}"
 mkdir -p "$directory"
 file="$directory/$(date +%Y%m%d-%H%M%S)-$$.json"
-node -e 'const fs = require("node:fs"); const [file, from, text, thread, url] = process.argv.slice(1); const request = { from, text, ...(thread ? { thread } : {}), ...(url ? { url } : {}) }; fs.writeFileSync(file, JSON.stringify(request, null, 2) + "\n")' "$file" "$from" "$*" "$thread" "$url"
+node -e 'const fs = require("node:fs"); const [file, from, text, thread, url, repo, branch] = process.argv.slice(1); const request = { from, text, ...(thread ? { thread } : {}), ...(url ? { url } : {}), ...(repo ? { repo } : {}), ...(branch ? { branch } : {}) }; fs.writeFileSync(file, JSON.stringify(request, null, 2) + "\n")' "$file" "$from" "$*" "$thread" "$url" "$repo" "$branch"
 echo "$file"

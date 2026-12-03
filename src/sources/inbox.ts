@@ -15,6 +15,10 @@ const RequestSchema = z.object({
   text: z.string().trim().min(1),
   thread: z.string().trim().min(1).max(200).optional(),
   url: z.string().trim().url().optional(),
+  /** Absolute path of a local git repository; the Executor then works in a git worktree of it instead of a blank directory. */
+  repo: z.string().trim().min(1).optional(),
+  /** Base branch or commit of that worktree, `HEAD` by default. */
+  branch: z.string().trim().min(1).max(200).optional(),
 }).strict()
 export type InboxRequest = z.infer<typeof RequestSchema>
 const InboxConfigSchema = z.object({
@@ -61,6 +65,18 @@ export const inboxKind: SourceKind<InboxConfig> = {
   ],
   health: [SOURCE],
   channel,
+  environment: {
+    variables: [
+      { key: 'DSH_SUPERAGENT_INBOX_REPO', description: { zh: '这个工单要改的本地 git 仓库绝对路径；不是本地仓库工单时为空',
+        en: 'Absolute path of the local git repository this ticket changes; empty when the ticket names none' } },
+      { key: 'DSH_SUPERAGENT_INBOX_BRANCH', description: { zh: '工作区拉取时用的基线分支或提交；为空时用 HEAD',
+        en: 'Base branch or commit the worktree starts from; empty means HEAD' } },
+    ],
+    values: ({ trigger }) => {
+      const meta = trigger?.threads[0]?.source === SOURCE ? trigger.meta : undefined
+      return { DSH_SUPERAGENT_INBOX_REPO: String(meta?.repo ?? ''), DSH_SUPERAGENT_INBOX_BRANCH: String(meta?.branch ?? '') }
+    },
+  },
   policy: {
     schema: z.object({ allowed: z.array(z.object({ id: z.string().trim().min(1).max(200) }).strict()).default([]) }).strict(),
     fields: [{ key: 'allowed', type: 'rows', label: { zh: '可以投递需求的人', en: 'People who may drop requests' },
@@ -133,7 +149,8 @@ async function pollRound(ctx: SourceContext, config: InboxConfig, signal: AbortS
       id: key('inbox-request', name), source: SOURCE, threads: [{ source: SOURCE, id: thread }],
       actor: { source: SOURCE, id: request.from }, human: true, addressed: 'direct', at: new Date(stamp.mtimeMs).toISOString(),
       text: request.text, channel: { source: SOURCE, thread, address: { directory: config.replyDirectory, thread } },
-      meta: { file: name, thread }, ...(request.url ? { url: request.url } : {}),
+      meta: { file: name, thread, ...(request.repo ? { repo: request.repo } : {}), ...(request.branch ? { branch: request.branch } : {}) },
+      ...(request.url ? { url: request.url } : {}),
     }
     await ctx.receive(trigger)
     ctx.threads.describe(`${SOURCE}:${thread}`, { label: request.text.split('\n')[0]!.slice(0, 80) })
